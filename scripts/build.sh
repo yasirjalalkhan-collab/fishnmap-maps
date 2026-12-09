@@ -25,12 +25,17 @@ if python3 scripts/fetch_bathy.py "$WORK/bathy.tif" "$WORK/bathy.json"; then
     -sql "SELECT geom, CAST(ROUND(-elev) AS INTEGER) AS depth FROM contour"
   echo "Contours: $(wc -l < "$WORK/contours.geojsons") lines"
   test "$(wc -l < "$WORK/contours.geojsons")" -gt 10
-  # رنگین گہرائی (منظور شدہ ڈیزائن): گہرائی کے پٹے بطور خانے، dmin تا dmax میٹر
+  # رنگین گہرائی (منظور شدہ ڈیزائن): پٹے بطور خانے (dmin تا dmax میٹر)، خشکی کا پٹا بھی (ساحل کیلئے)
   FILL_LEVELS=$(jq -r '.fill_depths | map(-.) | sort | map(tostring) | join(" ")' packs.json)
   gdal_contour -q -p -amin emin -amax emax -fl $FILL_LEVELS 0 "$WORK/bathy.tif" "$WORK/fill.gpkg"
-  ogr2ogr -f GeoJSONSeq "$WORK/fill.geojsons" "$WORK/fill.gpkg" -dialect sqlite \
-    -sql "SELECT geom, CAST(ROUND(-emax) AS INTEGER) AS dmin, CAST(ROUND(-emin) AS INTEGER) AS dmax FROM contour WHERE emax <= 0"
-  echo "Depth bands: $(wc -l < "$WORK/fill.geojsons") polygons"
+  ogr2ogr -f GeoJSONSeq "$WORK/bands.geojsons" "$WORK/fill.gpkg" -dialect sqlite \
+    -sql "SELECT geom, CAST(ROUND(-emax) AS INTEGER) AS dmin, CAST(ROUND(-emin) AS INTEGER) AS dmax FROM contour"
+  # صرف ساحل سے سو کلومیٹر تک، ایک صاف حد کے ساتھ؛ سارا ساحل ہر پیک میں (پیکوں کی حدوں پر ٹکڑے نہیں)
+  python3 scripts/coast_zone.py "$WORK/bands.geojsons" "$WORK/contours.geojsons" "$WORK/fill.geojsons" "$WORK/lines.geojsons"
+  tippecanoe -q -o "$WORK/depth.pmtiles" -l depth -Z6 -z"$MAXZOOM" -y depth \
+    --no-feature-limit --no-tile-size-limit --simplification=4 --force "$WORK/lines.geojsons"
+  tippecanoe -q -o "$WORK/fill.pmtiles" -l depthfill -Z6 -z"$MAXZOOM" -y dmin -y dmax \
+    --no-feature-limit --no-tile-size-limit --simplification=6 --detect-shared-borders --force "$WORK/fill.geojsons"
   DEPTH=1
 fi
 
@@ -41,13 +46,7 @@ while IFS= read -r row; do
   echo "== $id ($bbox)"
   pmtiles extract "$SRC" "$WORK/base-$id.pmtiles" --bbox="$bbox" --maxzoom="$MAXZOOM"
   if [ "$DEPTH" = 1 ]; then
-    ogr2ogr -f GeoJSONSeq "$WORK/depth-$id.geojsons" "$WORK/contours.geojsons" -clipsrc "$W" "$S" "$E" "$N"
-    tippecanoe -q -o "$WORK/depth-$id.pmtiles" -l depth -Z6 -z"$MAXZOOM" -y depth \
-      --no-feature-limit --no-tile-size-limit --simplification=4 --force "$WORK/depth-$id.geojsons"
-    ogr2ogr -f GeoJSONSeq "$WORK/fill-$id.geojsons" "$WORK/fill.geojsons" -clipsrc "$W" "$S" "$E" "$N"
-    tippecanoe -q -o "$WORK/fill-$id.pmtiles" -l depthfill -Z6 -z"$MAXZOOM" -y dmin -y dmax \
-      --no-feature-limit --no-tile-size-limit --simplification=6 --detect-shared-borders --force "$WORK/fill-$id.geojsons"
-    tile-join -q -f --no-tile-size-limit -o "$DIST/$id.pmtiles" "$WORK/base-$id.pmtiles" "$WORK/depth-$id.pmtiles" "$WORK/fill-$id.pmtiles"
+    tile-join -q -f --no-tile-size-limit -o "$DIST/$id.pmtiles" "$WORK/base-$id.pmtiles" "$WORK/depth.pmtiles" "$WORK/fill.pmtiles"
   else
     cp "$WORK/base-$id.pmtiles" "$DIST/$id.pmtiles"
   fi

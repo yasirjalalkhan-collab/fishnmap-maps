@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gdal-bin tippecanoe jq > /dev/null
+          sudo apt-get install -y -qq gdal-bin tippecanoe jq python3-shapely > /dev/null
           mkdir -p /tmp/pmt
           gh release download --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir /tmp/pmt
           tar -xzf /tmp/pmt/*.tar.gz -C /tmp/pmt
