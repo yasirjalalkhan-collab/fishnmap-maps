@@ -33,8 +33,14 @@ for f in features(BANDS):
         sea.append((g, p))
 
 data_bounds = unary_union(land + [g for g, _ in sea]).bounds
-coast = unary_union(land).simplify(0.01)
-zone = coast.buffer(KM100, resolution=16).difference(coast.buffer(0)).simplify(0.005)
+# صرف بڑی خشکی (ساحل): چھوٹے جزیرے (جیسے استولا) حد کی بنیاد نہیں، ورنہ ان کے گرد گول دائرہ بنتا ہے
+def parts(g):
+    return list(g.geoms) if hasattr(g, "geoms") else [g]
+all_land = [p for g in land for p in parts(g)]
+MIN_LAND = 0.5  # مربع ڈگری
+main_land = [p for p in all_land if p.area >= MIN_LAND] or all_land
+coast = unary_union(main_land).simplify(0.01)
+zone = coast.buffer(KM100, resolution=16).difference(unary_union(all_land).buffer(0)).simplify(0.005)
 print(f"zone area {zone.area:.2f} deg2, land parts {len(land)}", flush=True)
 
 with open(OUT_FILL, "w") as out:
