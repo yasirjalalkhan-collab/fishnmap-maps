@@ -7,7 +7,7 @@ GEBCO گہرائی کا گرڈ صرف ہمارے علاقے کیلئے لاتا 
 """
 import datetime, json, os, re, subprocess, sys, time, urllib.request
 
-W, S, E, N = 61.4, 23.5, 68.1, 26.0
+W, S, E, N = 61.4, 22.6, 68.6, 26.0
 OUT_TIF, OUT_META = sys.argv[1], sys.argv[2]
 CEDA = "https://dap.ceda.ac.uk/bodc/gebco/global"
 ERDDAP = ("https://erddap.ifremer.fr/erddap/griddap/gebco2021.nc?"
