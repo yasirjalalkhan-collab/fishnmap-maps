@@ -27,7 +27,7 @@ if python3 scripts/fetch_bathy.py "$WORK/bathy.tif" "$WORK/bathy.json"; then
   test "$(wc -l < "$WORK/contours.geojsons")" -gt 10
   # رنگین گہرائی (منظور شدہ ڈیزائن): پٹے بطور خانے (dmin تا dmax میٹر)، خشکی کا پٹا بھی (ساحل کیلئے)
   FILL_LEVELS=$(jq -r '.fill_depths | map(-.) | sort | map(tostring) | join(" ")' packs.json)
-  gdal_contour -q -p -amin emin -amax emax -fl $FILL_LEVELS 0 "$WORK/bathy.tif" "$WORK/fill.gpkg"
+  gdal_contour -q -p -amin emin -amax emax -fl -10000 $FILL_LEVELS 0 10000 "$WORK/bathy.tif" "$WORK/fill.gpkg"
   ogr2ogr -f GeoJSONSeq "$WORK/bands.geojsons" "$WORK/fill.gpkg" -dialect sqlite \
     -sql "SELECT geom, CAST(ROUND(-emax) AS INTEGER) AS dmin, CAST(ROUND(-emin) AS INTEGER) AS dmax FROM contour"
   # صرف ساحل سے سو کلومیٹر تک، ایک صاف حد کے ساتھ؛ سارا ساحل ہر پیک میں (پیکوں کی حدوں پر ٹکڑے نہیں)

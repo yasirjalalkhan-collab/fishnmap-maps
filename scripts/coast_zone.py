@@ -43,7 +43,7 @@ with open(OUT_FILL, "w") as out:
         c = g.intersection(zone)
         if c.is_empty:
             continue
-        out.write(json.dumps({"type": "Feature", "properties": {"dmin": max(0, p["dmin"]), "dmax": p["dmax"]},
+        out.write(json.dumps({"type": "Feature", "properties": {"dmin": max(0, p["dmin"]), "dmax": min(p["dmax"], 10000)},
                               "geometry": mapping(c)}) + "\n")
         n += 1
 print(f"fill bands {n}", flush=True)
