@@ -19,7 +19,7 @@ echo "Basemap: $SRC"
 
 DEPTH=0
 if python3 scripts/fetch_bathy.py "$WORK/bathy.tif" "$WORK/bathy.json"; then
-  LEVELS=$(jq -r '.depths | map(-.) | map(tostring) | join(" ")' packs.json)
+  LEVELS=$(jq -r '.depths | map(-.) | sort | map(tostring) | join(" ")' packs.json)
   gdal_contour -q -a elev -fl $LEVELS "$WORK/bathy.tif" "$WORK/contours.gpkg"
   ogr2ogr -f GeoJSONSeq "$WORK/contours.geojsons" "$WORK/contours.gpkg" -dialect sqlite \
     -sql "SELECT geom, CAST(ROUND(-elev) AS INTEGER) AS depth FROM contour"
