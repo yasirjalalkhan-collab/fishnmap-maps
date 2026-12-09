@@ -13,9 +13,16 @@ BANDS, LINES, OUT_FILL, OUT_LINES = sys.argv[1:5]
 # تقریباً سو کلومیٹر (25 درجے عرض پر): ڈگری میں
 KM100 = 0.93
 
+def features(path):
+    """GeoJSONSeq: ہر سطر ایک فیچر (شروع میں RS نشان ہو سکتا ہے)"""
+    for line in open(path):
+        line = line.strip().lstrip("\x1e").strip()
+        if line:
+            yield json.loads(line)
+
+
 land, sea = [], []
-for line in open(BANDS):
-    f = json.loads(line)
+for f in features(BANDS):
     g = shape(f["geometry"])
     if not g.is_valid:
         g = g.buffer(0)
@@ -43,8 +50,7 @@ print(f"fill bands {n}", flush=True)
 
 with open(OUT_LINES, "w") as out:
     n = 0
-    for line in open(LINES):
-        f = json.loads(line)
+    for f in features(LINES):
         c = shape(f["geometry"]).intersection(zone)
         if c.is_empty:
             continue
