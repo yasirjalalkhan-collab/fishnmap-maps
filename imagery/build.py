@@ -34,7 +34,7 @@ Z = 14
 PIX = 2 * ORIGIN / (256 * 2 ** Z)  # metres per pixel at zoom 14
 CHUNK = 1024
 NEED = 7        # clear views wanted for every pixel
-MAX_READS = 36  # most scenes tried per piece
+MAX_READS = int(os.environ.get("MAX_READS", "120"))  # most scenes tried per piece
 WINDOWS = ["2025-10-01/2026-03-31", "2026-10-01/2026-12-14"]
 
 

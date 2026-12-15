@@ -23,11 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: karachi-2026
-            tag: imagery-karachi-2026
-            title: "Satellite imagery: Karachi coast 2026"
-            bbox: "66.30 24.40 67.60 25.20"
-            spots: '[["manora-24.80N-66.98E", 66.98, 24.80], ["hawksbay-24.87N-66.72E", 66.72, 24.87], ["capemonze-24.83N-66.66E", 66.66, 24.83]]'
           - name: hub-ormara-2026
             tag: imagery-hub-ormara-2026
             title: "Satellite imagery: Hub to Ormara 2026"
