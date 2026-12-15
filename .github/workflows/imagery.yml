@@ -1,0 +1,60 @@
+name: Satellite imagery (Sindh mangroves)
+
+# الگ برانچ: نیا سیٹلائٹ نقشہ بنا کر اپنی الگ ریلیز میں رکھتا ہے۔
+# ریلیز "prerelease" اور "latest نہیں" رہتی ہے، تاکہ ایپ کا تازہ نقشوں والا کیٹلاگ نہ بدلے۔
+on:
+  push:
+    branches: [imagery]
+    paths: ["imagery/**", ".github/workflows/imagery.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: imagery
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      NAME: sindh-mangroves-2026
+      TAG: imagery-sindh-2026
+      SPOTS: '[["korangi-24.80N-67.20E", 67.20, 24.80], ["phitti-24.70N-67.27E", 67.27, 24.70], ["ketibandar-24.14N-67.45E", 67.45, 24.14], ["delta-24.00N-67.60E", 67.60, 24.00], ["sircreek-23.72N-68.10E", 68.10, 23.72]]'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Libraries
+        run: pip install numpy pillow rasterio pystac-client
+      - name: Build master image, tiles and previews
+        run: python imagery/build.py "$NAME" 66.90 23.55 68.40 24.95
+      - name: PMTiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --dir /tmp/pmt
+          tar -xzf /tmp/pmt/*.tar.gz -C /tmp/pmt
+          /tmp/pmt/pmtiles convert "out/$NAME.mbtiles" "out/$NAME.pmtiles"
+          ls -la out
+      - name: Keep everything in a separate release (not latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Satellite base map for the Sindh mangroves (Karachi to Sir Creek), built from free Copernicus Sentinel-2 data, Oct-Mar 2025-26 and Oct-Dec 2026 clear scenes (median). Contains modified Copernicus Sentinel data 2025-2026. Not for navigation. Files: master GeoTIFF (for re-use), tiles z8-z14 as PMTiles and MBTiles, previews."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/$NAME-master.tif out/$NAME.pmtiles out/$NAME.mbtiles out/$NAME-scenes.json out/$NAME-stretch.json out/$NAME-overview.jpg --clobber
+          else
+            gh release create "$TAG" out/$NAME-master.tif out/$NAME.pmtiles out/$NAME.mbtiles out/$NAME-scenes.json out/$NAME-stretch.json out/$NAME-overview.jpg \
+              --title "Satellite imagery: Sindh mangroves 2026" --notes "$NOTES" --prerelease --latest=false --target imagery
+          fi
+      - name: Previews on this branch (for review)
+        run: |
+          mkdir -p imagery/preview && cp out/*.jpg imagery/preview/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add imagery/preview
+          git commit -m "Imagery previews [skip ci]" || exit 0
+          git push
