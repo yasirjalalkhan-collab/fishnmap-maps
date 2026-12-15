@@ -32,8 +32,9 @@ R = 6378137.0
 ORIGIN = math.pi * R
 Z = 14
 PIX = 2 * ORIGIN / (256 * 2 ** Z)  # metres per pixel at zoom 14
-CHUNK = 2048
-MAX_SCENES = 9
+CHUNK = 1024
+NEED = 7        # clear views wanted for every pixel
+MAX_READS = 36  # most scenes tried per piece
 WINDOWS = ["2025-10-01/2026-03-31", "2026-10-01/2026-12-14"]
 
 
@@ -94,11 +95,25 @@ with rasterio.open(master_path, "w", **profile) as dst:
             tr = from_origin(cx0, cy1, PIX, PIX)
             lw, ls = wgs_of(cx0, cy1 - h * PIX)
             le, ln = wgs_of(cx0 + w * PIX, cy1)
-            pick = [i for i in items if not (i.bbox[2] < lw or i.bbox[0] > le or i.bbox[3] < ls or i.bbox[1] > ln)][:MAX_SCENES]
-            if not pick:
+            cand = [i for i in items if not (i.bbox[2] < lw or i.bbox[0] > le or i.bbox[3] < ls or i.bbox[1] > ln)][:MAX_READS]
+            if not cand:
                 continue
-            with ThreadPoolExecutor(max_workers=len(pick)) as ex:
-                stack = [a for a in ex.map(lambda it: read_scene(it, tr, w, h), pick) if a is not None]
+            stack, count, k = [], np.zeros((h, w), np.int16), 0
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                while k < len(cand):
+                    batch = cand[k:k + 6]
+                    k += len(batch)
+                    for it, arr in zip(batch, ex.map(lambda it: read_scene(it, tr, w, h), batch)):
+                        if arr is None:
+                            continue
+                        ok = arr.sum(0) > 0
+                        if ok.mean() < 0.02:
+                            continue
+                        stack.append(arr)
+                        count += ok
+                        used[it.id] = it.properties.get("eo:cloud_cover")
+                    if stack and (count >= NEED).mean() > 0.995:
+                        break
             if not stack:
                 continue
             a = np.stack(stack).astype(np.float32)
@@ -106,10 +121,8 @@ with rasterio.open(master_path, "w", **profile) as dst:
             with np.errstate(all="ignore"):
                 med = np.nanmedian(a, axis=0)
             med = np.nan_to_num(med).clip(0, 255).astype(np.uint8)
+            print(f"chunk {cx},{cy} scenes={len(stack)} min_views={int(count.min())} t={time.time() - t0:.0f}s", flush=True)
             dst.write(med, window=Window(cx, cy, w, h))
-            for it in pick:
-                used[it.id] = it.properties.get("eo:cloud_cover")
-            print(f"chunk {cx},{cy} scenes={len(stack)} t={time.time() - t0:.0f}s", flush=True)
     dst.update_tags(source="Contains modified Copernicus Sentinel data 2025-2026 (Sentinel-2 L2A, median of clear dry-season scenes)",
                     area=f"{W},{S},{E},{N}")
 
