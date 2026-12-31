@@ -1,10 +1,9 @@
 name: AI sharpening test (Karachi)
 
 # Small test only: x4 AI sharpening of a 5 km Karachi crop, before/after images for review.
+# Run by hand only (it was run once on 2026-12-31).
 on:
-  push:
-    branches: [imagery]
-    paths: ["sr/**", ".github/workflows/sr-test.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: write
