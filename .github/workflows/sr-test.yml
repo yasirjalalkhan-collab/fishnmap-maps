@@ -1,0 +1,44 @@
+name: AI sharpening test (Karachi)
+
+# Small test only: x4 AI sharpening of a 5 km Karachi crop, before/after images for review.
+on:
+  push:
+    branches: [imagery]
+    paths: ["sr/**", ".github/workflows/sr-test.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sr-test
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Libraries (CPU only)
+        run: |
+          pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install numpy pillow rasterio
+      - name: Model weights (official Real-ESRGAN v0.1.0 release)
+        run: curl -sSL -o sr/RealESRGAN_x4plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
+      - name: Karachi master image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download imagery-karachi-2026 --pattern 'karachi-2026-master.tif' --pattern 'karachi-2026-stretch.json' --dir /tmp/k
+      - name: Sharpen
+        run: python sr/upscale_test.py /tmp/k/karachi-2026-master.tif /tmp/k/karachi-2026-stretch.json
+      - name: Keep the result images on this branch
+        run: |
+          rm -f sr/RealESRGAN_x4plus.pth
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add sr/out
+          git commit -m "AI sharpening test images [skip ci]" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep 10; done
