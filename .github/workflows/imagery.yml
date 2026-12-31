@@ -23,16 +23,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: hub-ormara-2026
-            tag: imagery-hub-ormara-2026
-            title: "Satellite imagery: Hub to Ormara 2026"
-            bbox: "64.40 24.60 66.85 25.75"
-            spots: '[["gadani-25.12N-66.73E", 66.73, 25.12], ["mianihor-25.40N-66.55E", 66.55, 25.40], ["ormara-25.20N-64.63E", 64.63, 25.20]]'
-          - name: pasni-jiwani-2026
-            tag: imagery-pasni-jiwani-2026
-            title: "Satellite imagery: Pasni to Jiwani 2026"
-            bbox: "61.55 24.70 63.75 25.55"
-            spots: '[["pasni-25.26N-63.47E", 63.47, 25.26], ["gwadar-25.12N-62.33E", 62.33, 25.12], ["jiwani-25.05N-61.75E", 61.75, 25.05]]'
+          # Built before (Dec 2026): hub-ormara-2026 (64.40 24.60 66.85 25.75), pasni-jiwani-2026 (61.55 24.70 63.75 25.55).
+          # Now only the missing coast between them (Kalmat, Basol), overlapping both sides.
+          - name: pasni-ormara-2026
+            tag: imagery-pasni-ormara-2026
+            title: "Satellite imagery: Pasni to Ormara gap 2026"
+            bbox: "63.65 24.95 64.50 25.60"
+            spots: '[["kalmat-25.42N-64.07E", 64.07, 25.42]]'
     env:
       NAME: ${{ matrix.name }}
       TAG: ${{ matrix.tag }}
