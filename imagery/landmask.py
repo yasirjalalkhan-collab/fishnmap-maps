@@ -6,8 +6,10 @@ Why: the Sentinel-2 mosaic shows deep sea as near-black squares with straight se
 which spoil the map. With the sea transparent, the app's previous satellite map shows
 there instead (the app draws ours on top of it). Nothing in the app changes.
 
-Land = OpenStreetMap land polygons (© OpenStreetMap contributors, ODbL), widened by
-BUFFER_M metres into the sea so the shore, beaches and narrow creeks keep our imagery.
+Kept = land (OpenStreetMap land polygons, © OpenStreetMap contributors, ODbL, widened by
+BUFFER_M metres) OR shallow water (GEBCO depth under SHALLOW_M, fading out by DEEP_M).
+The shallow-water rule keeps the mangrove creeks and islands of the Indus delta, which the
+OSM coastline there treats as sea; only the dark deep sea is made transparent.
 Tiles that are fully sea are dropped, tiles fully on land are kept byte for byte,
 coast tiles get a soft-edged alpha mask and are saved again as WebP.
 
@@ -18,6 +20,7 @@ zoom-12 grid of where our data exists (from the area's base file) and used for e
 
 Usage:
   landmask.py land   land-polygons-split-4326.zip  out/coast-land.geojson
+  landmask.py depth  out/coast-depth.tif       (GEBCO 2021 from Ifremer ERDDAP)
   landmask.py mask   in.pmtiles  coast-land.geojson  out.pmtiles  [coverage-from.pmtiles]
   landmask.py preview before.pmtiles after.pmtiles out.jpg
 """
@@ -31,6 +34,7 @@ COAST_BBOX = (61.0, 23.0, 68.8, 26.6)   # lon0, lat0, lon1, lat1: whole Pakistan
 BUFFER_M = 150                           # widen land into the sea (ground metres)
 FEATHER_M = 2500                         # soft edge where our imagery ends on land
 CZ = 12                                  # zoom of the coverage grid
+SHALLOW_M, DEEP_M = 8.0, 15.0            # keep water shallower than 8 m, gone by 15 m
 R = 6378137.0
 
 
@@ -62,6 +66,19 @@ def cmd_land(zip_path, out):
     print("land parts:", len(feats))
 
 
+def cmd_depth(out):
+    lon0, lat0, lon1, lat1 = COAST_BBOX
+    url = ("https://erddap.ifremer.fr/erddap/griddap/gebco2021.geotif?"
+           f"elevation%5B({lat0}):1:({lat1})%5D%5B({lon0}):1:({lon1})%5D")
+    with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
+        f.write(r.read())
+    import rasterio
+    with rasterio.open(out) as d:
+        a = d.read(1)
+        print("depth grid", a.shape, "min", int(a.min()), "max", int(a.max()), d.bounds)
+        assert a.min() < -1000 and a.max() > 100, "depth grid looks wrong"
+
+
 # ---------------------------------------------------------------- coverage / feather
 def build_feather(cov_src, out_npy):
     """0..1 factor on a zoom-12 pixel grid: 0 where we have no data, rising to 1 FEATHER_M inside."""
@@ -81,8 +98,8 @@ def build_feather(cov_src, out_npy):
                 d = rd.get(CZ, x, y)
                 if d:
                     a = np.asarray(Image.open(io.BytesIO(d)).convert("RGBA").resize((256, 256)))
-                    # no data = transparent, or pure black fill
-                    ok = (a[:, :, 3] > 0) & (a[:, :, :3].max(axis=2) > 3)
+                    # no data = transparent
+                    ok = a[:, :, 3] > 0
                     cov[(y - y0) * 256:(y - y0 + 1) * 256, (x - x0) * 256:(x - x0 + 1) * 256] = ok
     lat_mid = (h["min_lat_e7"] + h["max_lat_e7"]) / 2e7
     m_per_px = 2 * math.pi * R * math.cos(math.radians(lat_mid)) / (n * 256)
@@ -110,7 +127,32 @@ def feather_at(z, x, y, w, h):
 G = {}
 
 
-def init(land_path, feather_npy=None):
+def shallow_at(b, w, h):
+    from scipy.ndimage import map_coordinates
+    if "shallow" not in G:
+        return None
+    x0, y0, x1, y1 = b
+    xs = x0 + (np.arange(w) + 0.5) * (x1 - x0) / w
+    ys = y1 - (np.arange(h) + 0.5) * (y1 - y0) / h
+    lon = np.degrees(xs / R)
+    lat = np.degrees(np.arctan(np.sinh(ys / R)))
+    LON, LAT = np.meshgrid(lon, lat)
+    inv = G["dinv"]
+    col = inv.a * LON + inv.b * LAT + inv.c - 0.5
+    row = inv.d * LON + inv.e * LAT + inv.f - 0.5
+    return map_coordinates(G["shallow"], [row, col], order=1, mode="nearest").astype(np.float32)
+
+
+def init(land_path, feather_npy=None, depth_tif=None):
+    if depth_tif:
+        import rasterio
+        with rasterio.open(depth_tif) as d:
+            el = d.read(1).astype(np.float32)
+            G["dinv"] = ~d.transform
+        depth = -el                                           # metres below sea level (land < 0)
+        keep = np.clip((DEEP_M - depth) / (DEEP_M - SHALLOW_M), 0, 1)
+        from scipy.ndimage import gaussian_filter
+        G["shallow"] = gaussian_filter(keep, 1.0)
     if feather_npy:
         G["feather"] = np.load(feather_npy)
         G["forigin"] = json.load(open(feather_npy + ".json"))
@@ -138,10 +180,11 @@ def mask_tile(item):
     b = tile_bounds(z, x, y)
     tb = box(*b)
     hits = [G["pieces"][i] for i in G["tree"].query(tb)]
-    if not hits:
-        return (z, x, y), None                      # all sea: drop
     img = Image.open(io.BytesIO(data))
     w, h = img.size
+    sh = shallow_at(b, 64, 64)
+    if not hits and (sh is None or sh.max() < 0.01):
+        return (z, x, y), None                      # all deep sea: drop
     fe = feather_at(z, x, y, w, h)
     full_land = any(p.contains(tb) for p in hits)
     if full_land and (fe is None or fe.min() >= 0.999):
@@ -149,11 +192,16 @@ def mask_tile(item):
     if full_land:
         m = np.ones((h, w), np.float32)
     else:
-        inter = shapely.unary_union([p.intersection(tb) for p in hits])
-        if inter.is_empty:
+        inter = shapely.unary_union([p.intersection(tb) for p in hits]) if hits else None
+        if inter is not None and not inter.is_empty:
+            m = rasterize([(inter, 255)], out_shape=(h, w), transform=from_bounds(*b, w, h), fill=0, dtype="uint8")
+            m = np.asarray(Image.fromarray(m).filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32) / 255.0
+        else:
+            m = np.zeros((h, w), np.float32)
+        if sh is not None:
+            m = np.maximum(m, shallow_at(b, w, h))
+        if m.max() < 0.004:
             return (z, x, y), None
-        m = rasterize([(inter, 255)], out_shape=(h, w), transform=from_bounds(*b, w, h), fill=0, dtype="uint8")
-        m = np.asarray(Image.fromarray(m).filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32) / 255.0
     if fe is not None:
         m = m * fe
     img = img.convert("RGBA")
@@ -166,7 +214,7 @@ def mask_tile(item):
     return (z, x, y), buf.getvalue()
 
 
-def cmd_mask(src, land_path, dst, cov_src=None):
+def cmd_mask(src, land_path, dst, cov_src=None, depth_tif=None):
     from pmtiles.reader import Reader, MmapSource, all_tiles
     from pmtiles.writer import Writer
     from pmtiles.tile import zxy_to_tileid, TileType
@@ -181,7 +229,7 @@ def cmd_mask(src, land_path, dst, cov_src=None):
     if cov_src:
         fnpy = dst + ".feather.npy"
         build_feather(cov_src, fnpy)
-    with open(dst, "wb") as out, Pool(initializer=init, initargs=(land_path, fnpy)) as pool:
+    with open(dst, "wb") as out, Pool(initializer=init, initargs=(land_path, fnpy, depth_tif)) as pool:
         w = Writer(out)
         for (zxy, data), (_, orig) in zip(pool.imap(mask_tile, items, chunksize=64), items):
             if data is None:
@@ -247,4 +295,4 @@ def cmd_preview(before, after, out):
 
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    {"land": cmd_land, "mask": cmd_mask, "preview": cmd_preview}[c](*a)
+    {"land": cmd_land, "depth": cmd_depth, "mask": cmd_mask, "preview": cmd_preview}[c](*a)

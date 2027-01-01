@@ -25,16 +25,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pillow pyogrio shapely
+      - run: pip install numpy pillow pyogrio shapely rasterio
       - name: OpenStreetMap land polygons (ODbL), cut to the Pakistan coast
         run: |
           curl -sSL --retry 3 -o /tmp/land.zip https://osmdata.openstreetmap.de/download/land-polygons-split-4326.zip
           ls -la /tmp/land.zip
           mkdir -p out && python imagery/landmask.py land /tmp/land.zip out/coast-land.geojson
+      - name: GEBCO depth (keeps shallow creeks and mangroves)
+        run: python imagery/landmask.py depth out/coast-depth.tif
       - uses: actions/upload-artifact@v4
         with:
           name: coast-land
-          path: out/coast-land.geojson
+          path: |
+            out/coast-land.geojson
+            out/coast-depth.tif
           retention-days: 5
       - name: Make sure the release exists
         env:
@@ -80,7 +84,7 @@ jobs:
           gh release download "${{ matrix.tag }}" --pattern "${{ matrix.file }}" --dir /tmp/in
           gh release download "${{ matrix.covtag }}" --pattern "${{ matrix.cov }}" --dir /tmp/cov
       - name: Land only, soft edges
-        run: python imagery/landmask.py mask "/tmp/in/${{ matrix.file }}" /tmp/land/coast-land.geojson "out/${{ matrix.file }}" "/tmp/cov/${{ matrix.cov }}"
+        run: python imagery/landmask.py mask "/tmp/in/${{ matrix.file }}" /tmp/land/coast-land.geojson "out/${{ matrix.file }}" "/tmp/cov/${{ matrix.cov }}" /tmp/land/coast-depth.tif
       - name: Preview (before above, after below, over the old map)
         if: ${{ !contains(matrix.file, '-ai') }}
         run: |
