@@ -1,0 +1,119 @@
+name: Satellite maps - land only, soft edges
+
+# Our satellite maps: sea made transparent (the app's previous map shows there) and soft
+# edges where our imagery ends on land. Originals stay untouched in their own releases;
+# results go to the prerelease imagery-land-2026 with the SAME file names as on
+# maps.fishnfisherman.com, so they can replace those files without any app change.
+on:
+  push:
+    branches: [imagery]
+    paths: ["imagery/landmask.py", ".github/workflows/landmask.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: landmask
+  cancel-in-progress: false
+
+jobs:
+  land:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pillow pyogrio shapely
+      - name: OpenStreetMap land polygons (ODbL), cut to the Pakistan coast
+        run: |
+          curl -sSL --retry 3 -o /tmp/land.zip https://osmdata.openstreetmap.de/download/land-polygons-split-4326.zip
+          ls -la /tmp/land.zip
+          mkdir -p out && python imagery/landmask.py land /tmp/land.zip out/coast-land.geojson
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coast-land
+          path: out/coast-land.geojson
+          retention-days: 5
+      - name: Make sure the release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view imagery-land-2026 >/dev/null 2>&1 || gh release create imagery-land-2026 \
+            --title "Satellite maps 2026, land only with soft edges" --prerelease --latest=false --target imagery \
+            --notes "Same maps as the imagery-* releases, with the sea made transparent and soft edges where the imagery ends on land. Contains modified Copernicus Sentinel data 2025-2026. Sea mask from OpenStreetMap land polygons, © OpenStreetMap contributors (ODbL)."
+
+  mask:
+    needs: land
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { file: karachi-2026.pmtiles,          tag: imagery-karachi-2026,      cov: karachi-2026.pmtiles,          covtag: imagery-karachi-2026 }
+          - { file: sindh-mangroves-2026.pmtiles,  tag: imagery-sindh-2026,        cov: sindh-mangroves-2026.pmtiles,  covtag: imagery-sindh-2026 }
+          - { file: hub-ormara-2026.pmtiles,       tag: imagery-hub-ormara-2026,   cov: hub-ormara-2026.pmtiles,       covtag: imagery-hub-ormara-2026 }
+          - { file: pasni-ormara-2026.pmtiles,     tag: imagery-pasni-ormara-2026, cov: pasni-ormara-2026.pmtiles,     covtag: imagery-pasni-ormara-2026 }
+          - { file: pasni-jiwani-2026.pmtiles,     tag: imagery-pasni-jiwani-2026, cov: pasni-jiwani-2026.pmtiles,     covtag: imagery-pasni-jiwani-2026 }
+          - { file: karachi-2026-ai.pmtiles,         tag: imagery-ai-2026, cov: karachi-2026.pmtiles,         covtag: imagery-karachi-2026 }
+          - { file: sindh-mangroves-2026-ai.pmtiles, tag: imagery-ai-2026, cov: sindh-mangroves-2026.pmtiles, covtag: imagery-sindh-2026 }
+          - { file: hub-ormara-2026-ai.pmtiles,      tag: imagery-ai-2026, cov: hub-ormara-2026.pmtiles,      covtag: imagery-hub-ormara-2026 }
+          - { file: pasni-ormara-2026-ai.pmtiles,    tag: imagery-ai-2026, cov: pasni-ormara-2026.pmtiles,    covtag: imagery-pasni-ormara-2026 }
+          - { file: pasni-jiwani-2026-ai.pmtiles,    tag: imagery-ai-2026, cov: pasni-jiwani-2026.pmtiles,    covtag: imagery-pasni-jiwani-2026 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pillow shapely rasterio scipy pmtiles==3.8.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: coast-land
+          path: /tmp/land
+      - name: Originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/in /tmp/cov out
+          gh release download "${{ matrix.tag }}" --pattern "${{ matrix.file }}" --dir /tmp/in
+          gh release download "${{ matrix.covtag }}" --pattern "${{ matrix.cov }}" --dir /tmp/cov
+      - name: Land only, soft edges
+        run: python imagery/landmask.py mask "/tmp/in/${{ matrix.file }}" /tmp/land/coast-land.geojson "out/${{ matrix.file }}" "/tmp/cov/${{ matrix.cov }}"
+      - name: Preview (before above, after below, over the old map)
+        if: ${{ !contains(matrix.file, '-ai') }}
+        run: |
+          mkdir -p imagery/preview-land
+          python imagery/landmask.py preview "/tmp/in/${{ matrix.file }}" "out/${{ matrix.file }}" "imagery/preview-land/${{ matrix.file }}.jpg" || true
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out /tmp/in
+          gh release upload imagery-land-2026 "out/${{ matrix.file }}" --clobber
+      - uses: actions/upload-artifact@v4
+        if: ${{ !contains(matrix.file, '-ai') }}
+        with:
+          name: preview-${{ matrix.file }}
+          path: imagery/preview-land/
+          retention-days: 5
+
+  previews:
+    needs: mask
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: preview-*
+          path: imagery/preview-land
+          merge-multiple: true
+      - name: Keep previews on this branch (for review)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add imagery/preview-land
+          git commit -m "Land-only satellite previews [skip ci]" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep 10; done
