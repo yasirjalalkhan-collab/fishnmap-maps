@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pillow pyogrio shapely rasterio
+      - run: pip install numpy pillow pyogrio shapely rasterio netCDF4
       - name: OpenStreetMap land polygons (ODbL), cut to the Pakistan coast
         run: |
           curl -sSL --retry 3 -o /tmp/land.zip https://osmdata.openstreetmap.de/download/land-polygons-split-4326.zip

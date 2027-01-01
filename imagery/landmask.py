@@ -67,16 +67,28 @@ def cmd_land(zip_path, out):
 
 
 def cmd_depth(out):
+    """GEBCO 2021 elevation (metres, real values) as a GeoTIFF, north row first."""
     lon0, lat0, lon1, lat1 = COAST_BBOX
-    url = ("https://erddap.ifremer.fr/erddap/griddap/gebco2021.geotif?"
+    url = ("https://erddap.ifremer.fr/erddap/griddap/gebco2021.nc?"
            f"elevation%5B({lat0}):1:({lat1})%5D%5B({lon0}):1:({lon1})%5D")
-    with urllib.request.urlopen(url, timeout=300) as r, open(out, "wb") as f:
+    nc = out + ".nc"
+    with urllib.request.urlopen(url, timeout=600) as r, open(nc, "wb") as f:
         f.write(r.read())
-    import rasterio
-    with rasterio.open(out) as d:
-        a = d.read(1)
-        print("depth grid", a.shape, "min", int(a.min()), "max", int(a.max()), d.bounds)
-        assert a.min() < -1000 and a.max() > 100, "depth grid looks wrong"
+    import netCDF4, rasterio
+    from rasterio.transform import from_origin
+    with netCDF4.Dataset(nc) as d:
+        lat = np.array(d.variables["latitude"][:], dtype=np.float64)
+        lon = np.array(d.variables["longitude"][:], dtype=np.float64)
+        el = np.array(d.variables["elevation"][:], dtype=np.float32)
+    if lat[0] < lat[-1]:
+        lat, el = lat[::-1], el[::-1]
+    res_x, res_y = (lon[-1] - lon[0]) / (len(lon) - 1), (lat[0] - lat[-1]) / (len(lat) - 1)
+    tr = from_origin(lon[0] - res_x / 2, lat[0] + res_y / 2, res_x, res_y)
+    with rasterio.open(out, "w", driver="GTiff", height=el.shape[0], width=el.shape[1], count=1,
+                       dtype="float32", crs="EPSG:4326", transform=tr) as d:
+        d.write(el, 1)
+    print("depth grid", el.shape, "min", int(el.min()), "max", int(el.max()))
+    assert el.min() < -1000 and el.max() > 100, "depth grid looks wrong"
 
 
 # ---------------------------------------------------------------- coverage / feather
