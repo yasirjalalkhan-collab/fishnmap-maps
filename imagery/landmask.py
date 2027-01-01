@@ -34,7 +34,7 @@ COAST_BBOX = (61.0, 23.0, 68.8, 26.6)   # lon0, lat0, lon1, lat1: whole Pakistan
 BUFFER_M = 150                           # widen land into the sea (ground metres)
 FEATHER_M = 2500                         # soft edge where our imagery ends on land
 CZ = 12                                  # zoom of the coverage grid
-SHALLOW_M, DEEP_M = 8.0, 15.0            # keep water shallower than 8 m, gone by 15 m
+SHALLOW_M, DEEP_M = 15.0, 30.0           # keep water shallower than 15 m, gone by 30 m
 R = 6378137.0
 
 
