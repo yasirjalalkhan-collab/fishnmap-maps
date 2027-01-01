@@ -6,7 +6,7 @@ name: Satellite imagery (coast)
 on:
   push:
     branches: [imagery]
-    paths: ["imagery/**", ".github/workflows/imagery.yml"]
+    paths: ["imagery/**", "!imagery/landmask.py", "!imagery/preview-land/**", ".github/workflows/imagery.yml"]
 
 permissions:
   contents: write
